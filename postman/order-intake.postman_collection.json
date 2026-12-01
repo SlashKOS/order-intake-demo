@@ -1,0 +1,918 @@
+{
+  "info": {
+    "name": "Order intake demo: orders and payment callbacks",
+    "description": "Checks idempotent order creation and signed payment callbacks. Synthetic data only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Orders",
+      "item": [
+        {
+          "name": "Health check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create order: price comes from the server",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('request_id', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+                  "const o = pm.response.json();",
+                  "pm.test('amount 2 x 350.00 UAH in kopecks', () => pm.expect(o.amount).to.eql(70000));",
+                  "pm.collectionVariables.set('order_id', o.order_id);",
+                  "pm.collectionVariables.set('amount', o.amount);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"request_id\": \"{{request_id}}\", \"name\": \"Postman Buyer\", \"phone\": \"067 000 00 09\", \"items\": [{\"sku\": \"MUG\", \"qty\": 2}]}"
+            }
+          }
+        },
+        {
+          "name": "Double click: same request gives the same order",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const o = pm.response.json();",
+                  "pm.test('same order id', () => pm.expect(o.order_id).to.eql(pm.collectionVariables.get('order_id')));",
+                  "pm.test('flagged as duplicate', () => pm.expect(o.duplicate).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"request_id\": \"{{request_id}}\", \"name\": \"Postman Buyer\", \"phone\": \"067 000 00 09\", \"items\": [{\"sku\": \"MUG\", \"qty\": 2}]}"
+            }
+          }
+        },
+        {
+          "name": "Same request id, other body: conflict",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"request_id\": \"{{request_id}}\", \"name\": \"Someone Else\", \"phone\": \"067 000 00 09\", \"items\": [{\"sku\": \"MUG\", \"qty\": 2}]}"
+            }
+          }
+        },
+        {
+          "name": "Invalid phone is refused without echoing it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 422', () => pm.response.to.have.status(422));",
+                  "pm.test('input is not echoed', () => pm.expect(pm.response.text()).to.not.include('12345'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"request_id\": \"{{$guid}}\", \"name\": \"A\", \"phone\": \"12345\", \"items\": [{\"sku\": \"MUG\", \"qty\": 1}]}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Payment callback security",
+      "item": [
+        {
+          "name": "No signature headers",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "pm.collectionVariables.set('event_id', pm.variables.replaceIn('{{$guid}}')); signedCallback({}, {noHeaders: true});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Wrong signature",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({}, {badSignature: true});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Signature older than 5 minutes",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({}, {shift: -600});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Timestamp 10 minutes in the future",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({}, {shift: 600});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Payment callback logic",
+      "item": [
+        {
+          "name": "Successful payment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is paid', () => pm.expect(pm.response.json().result).to.eql('paid'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Provider repeats the same callback",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback();"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is paid', () => pm.expect(pm.response.json().result).to.eql('paid'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Same event id, changed body: conflict",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({status: 'failed'});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 409', () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Second successful payment: possible double charge",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({event_id: pm.variables.replaceIn('{{$guid}}')});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is needs_review', () => pm.expect(pm.response.json().result).to.eql('needs_review'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Late decline does not undo the payment",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({event_id: pm.variables.replaceIn('{{$guid}}'), status: 'failed'});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is ignored', () => pm.expect(pm.response.json().result).to.eql('ignored'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Wrong amount is rejected",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({event_id: pm.variables.replaceIn('{{$guid}}'), order_id: pm.collectionVariables.get('order_id'), amount: 1});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is rejected', () => pm.expect(pm.response.json().result).to.eql('rejected'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Wrong currency is rejected",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({event_id: pm.variables.replaceIn('{{$guid}}'), currency: 'USD'});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('result is rejected', () => pm.expect(pm.response.json().result).to.eql('rejected'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Unknown order: 404 so the provider retries",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "\nconst hmacLib = require('crypto-js');\nfunction signedCallback(changes, options) {\n  options = options || {};\n  const body = Object.assign({\n    event_id: pm.collectionVariables.get('event_id'),\n    order_id: pm.collectionVariables.get('order_id'),\n    status: 'success',\n    amount: Number(pm.collectionVariables.get('amount')),\n    currency: 'UAH'\n  }, changes || {});\n  const raw = JSON.stringify(body);\n  const ts = String(Math.floor(Date.now() / 1000) + (options.shift || 0));\n  let sig = hmacLib.HmacSHA256(ts + '.' + raw, pm.environment.get('payment_secret')).toString();\n  if (options.badSignature) sig = '0'.repeat(64);\n  pm.request.body.update(raw);\n  pm.request.headers.upsert({ key: 'Content-Type', value: 'application/json' });\n  if (!options.noHeaders) {\n    pm.request.headers.upsert({ key: 'X-Timestamp', value: ts });\n    pm.request.headers.upsert({ key: 'X-Signature', value: sig });\n  }\n}\n",
+                  "signedCallback({event_id: pm.variables.replaceIn('{{$guid}}'), order_id: 'missing'});"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 404', () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments/callback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments",
+                "callback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin",
+      "item": [
+        {
+          "name": "Admin without password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin with a wrong password",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 401', () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin"
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "wrong-password",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Admin shows the payment to check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "pm.test('needs_review is listed', () => pm.expect(pm.response.text()).to.include('needs_review'));",
+                  "pm.test('rejected is listed', () => pm.expect(pm.response.text()).to.include('rejected'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/admin",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "admin"
+              ]
+            },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "admin",
+                  "type": "string"
+                },
+                {
+                  "key": "password",
+                  "value": "{{admin_password}}",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "request_id",
+      "value": ""
+    },
+    {
+      "key": "order_id",
+      "value": ""
+    },
+    {
+      "key": "amount",
+      "value": ""
+    },
+    {
+      "key": "event_id",
+      "value": ""
+    }
+  ]
+}
