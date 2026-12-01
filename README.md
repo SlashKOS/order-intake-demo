@@ -4,7 +4,7 @@ A small demo of a job online shops often need: **an order form, a signed payment
 without lost orders, double processing or silent payment problems.**
 
 This is a demo project, not a client case. The payment provider is a mock, all data is synthetic.
-Built with AI assistance, covered by tests and reviewed before publishing.
+Covered by tests and reviewed before publishing.
 
 ## What it shows
 
