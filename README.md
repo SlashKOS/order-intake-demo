@@ -1,5 +1,7 @@
 # Order intake demo
 
+[![CI](https://github.com/SlashKOS/order-intake-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/SlashKOS/order-intake-demo/actions/workflows/ci.yml)
+
 A small demo of a job online shops often need: **an order form, a signed payment callback and a notification,
 without lost orders, double processing or silent payment problems.**
 
