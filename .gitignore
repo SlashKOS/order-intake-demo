@@ -8,3 +8,12 @@ __pycache__/
 *.db-wal
 *.db-shm
 reports/
+
+# Google service-account keys and local n8n secrets
+# Google names a key <project-id>-<hex>.json: keep keys in keys/, and never commit JSON from the repo root
+keys/
+/*.json
+*-key.json
+service-account*.json
+n8n/.env
+*.log

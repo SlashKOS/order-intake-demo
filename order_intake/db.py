@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY,
     dedupe_key TEXT NOT NULL UNIQUE,
+    channel TEXT NOT NULL DEFAULT 'telegram' CHECK (channel IN ('telegram', 'sheets')),
     text TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'dead')),
     attempts INTEGER NOT NULL DEFAULT 0,
@@ -67,3 +68,9 @@ def init(path):
     with connect(path) as conn:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        columns = [row["name"] for row in conn.execute("PRAGMA table_info(outbox)")]
+        if "channel" not in columns:  # databases made before the Sheets channel
+            conn.execute(
+                "ALTER TABLE outbox ADD COLUMN channel TEXT NOT NULL DEFAULT 'telegram' "
+                "CHECK (channel IN ('telegram', 'sheets'))"
+            )

@@ -109,7 +109,7 @@ def admin_page(orders, review, outbox_rows):
         + _table(["event", "order", "result"], ((_short(e[0]), _short(e[1]), e[2]) for e in review))
         + (
             "<h2>Notifications not delivered</h2>"
-            + _table(["text", "status", "attempts"], (tuple(o) for o in outbox_rows))
+            + _table(["channel", "text", "status", "attempts"], (tuple(o) for o in outbox_rows))
             if outbox_rows
             else "<h2>Notifications</h2><p>All delivered.</p>"
         )

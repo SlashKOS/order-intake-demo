@@ -16,7 +16,8 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from . import db, orders, outbox, pages, payments
+from . import db, orders, outbox, pages, payments, sheets
+from .config import ConfigError
 
 log = logging.getLogger(__name__)
 MAX_BODY = 16 * 1024
@@ -55,6 +56,22 @@ def create_app(settings, clock=time.time, sender=None, run_worker=True):
             sender = outbox.telegram_sender(settings.telegram_token, settings.telegram_chat_id)
         else:
             sender = outbox.dry_run_sender
+        if settings.sheets_enabled:
+            try:
+                key = sheets.load_key(settings.sheets_key_file)
+            except (OSError, ValueError, KeyError) as exc:
+                raise ConfigError(f"SHEETS_KEY_FILE cannot be read: {type(exc).__name__}") from None
+            client = httpx.Client(timeout=10)  # one worker: a slow sheet must not hold Telegram for long
+            sender = {
+                "telegram": sender,
+                "sheets": sheets.sheets_sender(
+                    path,
+                    settings.sheets_spreadsheet_id,
+                    sheets.ServiceAccount(key, client),
+                    client,
+                    settings.sheets_tab,
+                ),
+            }
 
     def now():
         return int(clock())
@@ -106,7 +123,9 @@ def create_app(settings, clock=time.time, sender=None, run_worker=True):
     async def new_order(request: Request):
         order = parse(orders.OrderIn, await read_body(request))
         try:
-            row, created = await run_in_threadpool(orders.create_order, path, order, now())
+            row, created = await run_in_threadpool(
+                orders.create_order, path, order, now(), settings.sheets_enabled
+            )
         except orders.Conflict as exc:
             raise HTTPException(409, str(exc)) from None
         log.info("order id=%s created=%s", row["id"], created)
@@ -137,7 +156,9 @@ def create_app(settings, clock=time.time, sender=None, run_worker=True):
             raise HTTPException(401, "bad signature or timestamp") from None
         event = parse(payments.Event, body)
         try:
-            result = await run_in_threadpool(payments.process, path, event, body, now())
+            result = await run_in_threadpool(
+                payments.process, path, event, body, now(), settings.sheets_enabled
+            )
         except payments.UnknownOrder:
             log.warning("callback for an unknown order")
             raise HTTPException(404, "unknown order") from None
@@ -158,7 +179,7 @@ def create_app(settings, clock=time.time, sender=None, run_worker=True):
                 "ORDER BY received_at DESC"
             ).fetchall()
             waiting = conn.execute(
-                "SELECT text, status, attempts FROM outbox WHERE status != 'sent' ORDER BY id"
+                "SELECT channel, text, status, attempts FROM outbox WHERE status != 'sent' ORDER BY id"
             ).fetchall()
             return pages.admin_page(all_orders(conn), review, waiting)
 

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import secrets
 from dataclasses import dataclass, field
 
@@ -20,6 +21,13 @@ class Settings:
     demo_mode: bool = False
     telegram_token: str = field(default="", repr=False)
     telegram_chat_id: str = ""
+    sheets_spreadsheet_id: str = ""
+    sheets_key_file: str = ""
+    sheets_tab: str = "Orders"
+
+    @property
+    def sheets_enabled(self):
+        return bool(self.sheets_spreadsheet_id) and not self.demo_mode
 
     @classmethod
     def from_env(cls, env=os.environ):
@@ -35,6 +43,14 @@ class Settings:
             raise ConfigError("set both TELEGRAM_TOKEN and TELEGRAM_CHAT_ID, or none")
         if not demo and not token:
             log.warning("Telegram is not configured: notifications are only printed")
+        # Demo mode never writes to a real sheet either.
+        sheet_id = "" if demo else env.get("SHEETS_SPREADSHEET_ID", "").strip()
+        key_file = "" if demo else env.get("SHEETS_KEY_FILE", "").strip()
+        if bool(sheet_id) != bool(key_file):
+            raise ConfigError("set both SHEETS_SPREADSHEET_ID and SHEETS_KEY_FILE, or none")
+        tab = env.get("SHEETS_TAB", "").strip() or "Orders"
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,50}", tab):
+            raise ConfigError("SHEETS_TAB: use letters, digits and _ only")
         return cls(
             db_path=db_path(env),
             admin_password=password,
@@ -42,6 +58,9 @@ class Settings:
             demo_mode=demo,
             telegram_token=token,
             telegram_chat_id=chat_id,
+            sheets_spreadsheet_id=sheet_id,
+            sheets_key_file=key_file,
+            sheets_tab=tab,
         )
 
 

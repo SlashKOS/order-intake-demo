@@ -44,7 +44,7 @@ def verify(secret, timestamp, signature, body, now):
         raise BadSignature
 
 
-def process(path, event, body, now):
+def process(path, event, body, now, sheets=False):
     """Apply one authentic event. Returns the result stored for it."""
     body_hash = hashlib.sha256(body).hexdigest()
     with db.transaction(path) as conn:
@@ -68,6 +68,10 @@ def process(path, event, body, now):
             conn.execute("UPDATE orders SET status = ? WHERE id = ?", (result, order["id"]))
             text = f"Order {short}: payment {result}, {money(order['amount'])} {order['currency']}"
             outbox.enqueue(conn, f"order:{order['id']}:{result}", text, now)
+            if sheets:
+                outbox.enqueue(
+                    conn, f"order:{order['id']}:{result}:sheets", order["id"], now, channel="sheets"
+                )
         elif result == "rejected":
             text = f"ALERT order {short}: payment amount or currency does not match the order"
             outbox.enqueue(conn, f"event:{event.event_id}:alert", text, now)

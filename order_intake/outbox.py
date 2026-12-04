@@ -16,10 +16,11 @@ class SendError(Exception):
     pass
 
 
-def enqueue(conn, dedupe_key, text, now):
+def enqueue(conn, dedupe_key, text, now, channel="telegram"):
     conn.execute(
-        "INSERT INTO outbox (dedupe_key, text, next_at) VALUES (?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING",
-        (dedupe_key, text, now),
+        "INSERT INTO outbox (dedupe_key, channel, text, next_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(dedupe_key) DO NOTHING",
+        (dedupe_key, channel, text, now),
     )
 
 
@@ -44,22 +45,37 @@ def telegram_sender(token, chat_id):
     return send
 
 
+def _no_sender(text):
+    raise SendError("no sender for this channel")
+
+
 def deliver_due(path, send, clock):
-    """Send every due message once. The send happens outside any DB transaction."""
+    """Send every due message once. The send happens outside any DB transaction.
+
+    `send` is one function for Telegram, or a dict channel -> function.
+    """
+    senders = send if isinstance(send, dict) else {"telegram": send}
     with db.connect(path) as conn:
         rows = conn.execute(
-            "SELECT id, text, attempts FROM outbox WHERE status = 'pending' AND next_at <= ? ORDER BY next_at, id LIMIT ?",
+            "SELECT id, channel, text, attempts FROM outbox WHERE status = 'pending' AND next_at <= ? ORDER BY next_at, id LIMIT ?",
             (int(clock()), BATCH),
         ).fetchall()
     for row in rows:
         attempts = row["attempts"] + 1
         try:
-            send(row["text"])
+            senders.get(row["channel"], _no_sender)(row["text"])
             status = "sent"
         except Exception as exc:
             status = "dead" if attempts >= MAX_ATTEMPTS else "pending"
             detail = str(exc) if isinstance(exc, SendError) else type(exc).__name__
-            log.warning("outbox id=%s attempt=%s status=%s error=%s", row["id"], attempts, status, detail)
+            log.warning(
+                "outbox id=%s channel=%s attempt=%s status=%s error=%s",
+                row["id"],
+                row["channel"],
+                attempts,
+                status,
+                detail,
+            )
         with db.transaction(path) as conn:
             conn.execute(
                 "UPDATE outbox SET status = ?, attempts = ?, next_at = ? WHERE id = ?",

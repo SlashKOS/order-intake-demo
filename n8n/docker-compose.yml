@@ -1,0 +1,18 @@
+# Local n8n for the no-code variant of the Sheets channel. Run: docker compose up -d (in this folder).
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:3.4.4  # pinned; check release notes before changing
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"  # local only: no public port
+    env_file: .env
+    environment:
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_SECURE_COOKIE=false  # plain http on localhost only
+      - GENERIC_TIMEZONE=Europe/Kyiv
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:

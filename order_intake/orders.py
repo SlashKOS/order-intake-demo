@@ -79,7 +79,7 @@ def money(kopecks):
     return f"{kopecks // 100}.{kopecks % 100:02d}"
 
 
-def create_order(path, order, now):
+def create_order(path, order, now, sheets=False):
     """Returns (order row as dict, created: bool)."""
     items = merged_items(order)
     amount = sum(CATALOG[sku][1] * qty for sku, qty in items)
@@ -121,5 +121,7 @@ def create_order(path, order, now):
         if twin:
             text += f". Possible duplicate of {twin['id'][:8]}"
         outbox.enqueue(conn, f"order:{order_id}:created", text, now)
+        if sheets:  # the Sheets sender reads the order itself, so the message is just the id
+            outbox.enqueue(conn, f"order:{order_id}:created:sheets", order_id, now, channel="sheets")
         row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
         return dict(row), True

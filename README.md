@@ -20,6 +20,7 @@ Covered by tests and reviewed before publishing.
 | Second successful payment for one order | Flagged as a possible double charge |
 | Decline arrives after a payment | The order stays paid |
 | Telegram is down | Message waits in an outbox, is retried for about 2 minutes, then shown in the admin page as dead |
+| Orders must land in a Google Sheet | One row per order, updated when the payment status changes; repeats and late messages never add rows |
 
 ## Run
 
@@ -34,6 +35,29 @@ In demo mode every order gets a mock payment page with six scenarios (success, d
 wrong signature, wrong amount). Notifications are printed to the console.
 
 Tests: `pytest -q`. Clean the data: stop the app, then `python -m order_intake reset-db`.
+
+## Google Sheets channel
+
+Optional second channel of the same outbox. Each order is one row: `order_id, created_utc, name, phone, items,
+total_uah, status`. The message holds only the order id; at delivery the app reads the current order and writes the
+whole row (found by `order_id` and updated, otherwise added with `values.append`, which inserts a new grid row
+and overwrites nothing). An empty first row gets the header back. So a repeated or late message cannot add a row
+or bring back an old status, and any later event repairs a row after a failed delivery. Values are written with
+`valueInputOption=RAW`: a name like `=HYPERLINK(...)` stays text and the phone keeps its `+`.
+
+Setup: a Google Cloud project with the Sheets API on, a service account with a JSON key (keep it outside the repo),
+the sheet shared with the service account's email as Editor, then in `.env`:
+`SHEETS_SPREADSHEET_ID` (from the sheet URL), `SHEETS_KEY_FILE` (path to the key, e.g. `keys/sheets.json`: `keys/` is
+git-ignored), `SHEETS_TAB` (default `Orders`). Demo mode turns the channel off: it never calls Google.
+Sheets errors are retried like Telegram ones and shown in `/admin` with their channel; Telegram texts still hold no
+name or phone. In real use the sheet holds customer names and phones, so it is personal data stored at Google:
+share it only with staff. RAW protects the sheet, not a CSV/Excel export of it.
+
+No-code variant: `n8n/` has a pinned n8n in Docker (port bound to 127.0.0.1) and `workflow.json`
+(webhook with a header secret -> Google Sheets "Append or Update Row" on `order_id` -> Telegram without name or phone).
+`cp n8n/.env.example n8n/.env`, set the key, `docker compose up -d` in `n8n/`, import the workflow, add the Google,
+Telegram and header-auth credentials in the n8n UI, put the header row (`order_id ... status`) in the sheet first
+("Append or Update Row" matches on it), then post `n8n/sample-order.json` to the webhook.
 
 ## API test suite (Postman / Newman)
 
@@ -51,7 +75,7 @@ The same run is a job in `.github/workflows/ci.yml`. The secrets in the environm
 ## Limits
 
 - No real provider adapter, reconciliation, refunds or CRM: see the end of [DESIGN.md](DESIGN.md).
-- Dead notifications are not requeued automatically.
+- Dead notifications are not requeued automatically (a later event of the same order repairs its sheet row).
 - Run one process. Notification delivery is at-least-once: a crash at the wrong moment may repeat a message.
 - A provider that re-serialises the JSON body on retry gets 409 (events are compared byte for byte).
 - The app listens on 127.0.0.1 and has no TLS or rate limiting: those belong to a reverse proxy.

@@ -24,8 +24,15 @@ Everything is synthetic. No real payment provider, no card data.
 7. Mock provider (`DEMO_MODE=1` only) is like the demo protocol and sends through the HTTP endpoint (in-process ASGI).
    Demo mode uses a random secret and forces dry-run notifications.
 8. Security: uuid4 order ids; 16 KB body limit counted while streaming; 1-20 items, qty 1-99, name <= 100;
-   HTML escaped; plain-text messages without name/phone; application logs hold ids and statuses only (the uvicorn access log has IPs and paths);
+   HTML escaped; plain-text Telegram messages without name/phone (the optional Google Sheet holds them: it is the owner's private staff sheet); application logs hold ids and statuses only (the uvicorn access log has IPs and paths);
    no start without secret and admin password; admin and CSV behind HTTP Basic.
+
+9. Google Sheets channel (optional): outbox column `channel` (`telegram|sheets`, added on start to older DBs);
+   one sheets message per event (`order:{id}:created:sheets`, `order:{id}:paid:sheets`, ...) holding only the order id.
+   The sender reads the current order and upserts the full row: `values.get A:A`, first match -> `values.update`,
+   else `values.append` with `INSERT_ROWS`; header written when row 1 is empty; `valueInputOption=RAW`; tab name quoted.
+   A 401 drops the cached token. Demo mode turns the channel off (Google is never called).
+   Auth: service-account JWT (RS256, PyJWT) -> access token cached until expiry. HTTP timeout 10 s (one worker).
 
 Next steps for a real project: a provider adapter, reconciliation with provider reports, a manual review screen,
 rate limiting at the proxy, CRM.

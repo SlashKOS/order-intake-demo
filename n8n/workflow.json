@@ -1,0 +1,71 @@
+{
+  "name": "Order -> Google Sheets + Telegram",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "order",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "name": "Order webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "order-intake-demo"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": { "__rl": true, "mode": "id", "value": "PUT_SPREADSHEET_ID_HERE" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Orders" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "order_id": "={{ $json.body.order_id }}",
+            "created_utc": "={{ $json.body.created_utc }}",
+            "name": "={{ $json.body.name }}",
+            "phone": "={{ $json.body.phone }}",
+            "items": "={{ $json.body.items }}",
+            "total_uah": "={{ $json.body.total_uah }}",
+            "status": "={{ $json.body.status }}"
+          },
+          "matchingColumns": ["order_id"],
+          "schema": [
+            { "id": "order_id", "displayName": "order_id", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "created_utc", "displayName": "created_utc", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "name", "displayName": "name", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "phone", "displayName": "phone", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "items", "displayName": "items", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "total_uah", "displayName": "total_uah", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true },
+            { "id": "status", "displayName": "status", "required": false, "defaultMatch": false, "display": true, "type": "string", "canBeUsedToMatch": true }
+          ]
+        },
+        "options": { "cellFormat": "RAW" }
+      },
+      "name": "Append or update row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [260, 0]
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_CHAT_ID_HERE",
+        "text": "=Order {{ $('Order webhook').item.json.body.order_id.slice(0, 8) }}: {{ $('Order webhook').item.json.body.status }}, {{ $('Order webhook').item.json.body.total_uah }} UAH",
+        "additionalFields": { "appendAttribution": false }
+      },
+      "name": "Telegram (no name or phone)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [520, 0]
+    }
+  ],
+  "connections": {
+    "Order webhook": { "main": [[{ "node": "Append or update row", "type": "main", "index": 0 }]] },
+    "Append or update row": { "main": [[{ "node": "Telegram (no name or phone)", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
